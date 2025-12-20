@@ -273,7 +273,7 @@ import {
 import { generateCards, solve24, validateAnswer } from './utils/gameLogic';
 
 // --- 配置变量 ---
-const serverUrl = 'http://192.168.3.24:3000'; // 主机地址配置
+const serverUrl = 'http://192.168.3.25:3000'; // 主机地址配置
 
 // --- 状态变量 ---
 const isOfflineMode = ref(true);

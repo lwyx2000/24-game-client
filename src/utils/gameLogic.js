@@ -1,7 +1,6 @@
-import { evaluate } from 'mathjs'
-
 // 生成4个随机数 (1-13)
 export function generateCards() {
+  /** @returns {number[]} */
   const cards = []
   for (let i = 0; i < 4; i++) {
     cards.push(Math.floor(Math.random() * 13) + 1)
@@ -10,11 +9,19 @@ export function generateCards() {
 }
 
 // 24点求解算法 (DFS)
+/**
+ * @param {number[]} nums
+ * @returns {string}
+ */
 export function solve24(nums) {
   const EPSILON = 0.001
   const ops = ['+', '-', '*', '/']
   let solution = null
 
+  /**
+   * @param {number[]} numbers
+   * @param {string[]} history
+   */
   function helper(numbers, history) {
     if (solution) return
     if (numbers.length === 1) {
@@ -68,6 +75,10 @@ export function solve24(nums) {
 }
 
 // 清洗输入（处理中文符号）
+/**
+ * @param {string} str
+ * @returns {string}
+ */
 function sanitizeInput(str) {
   if (!str) return ''
   return str
@@ -82,6 +93,11 @@ function sanitizeInput(str) {
 }
 
 // 验证答案
+/**
+ * @param {string} expression
+ * @param {number[]} targetCards
+ * @returns {boolean}
+ */
 export function validateAnswer(expression, targetCards) {
   try {
     const cleanExp = sanitizeInput(expression)
@@ -106,7 +122,7 @@ export function validateAnswer(expression, targetCards) {
     }
 
     return true
-  } catch (e) {
+  } catch {
     return false
   }
 }

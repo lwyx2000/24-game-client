@@ -100,29 +100,38 @@ function sanitizeInput(str) {
  */
 export function validateAnswer(expression, targetCards) {
   try {
-    const cleanExp = sanitizeInput(expression)
+    // 1. 安全性检查：只允许数字和运算符
+    if (/[^0-9+\-*/().\s]/.test(expression)) return false
 
-    // 1. 安全检查
-    if (!/^[\d\+\-\*\/\(\)\.]+$/.test(cleanExp)) return false
+    // 2. 提取表达式中的所有数字
+    const numbersInExpr = expression.match(/\d+/g).map(Number).sort()
+    const targetCards = [...cards].sort()
 
-    // 2. 结果检查
-    const result = evaluate(cleanExp)
-    if (Math.abs(result - 24) > 0.0001) return false
+    // 3. 校验数字是否与牌面完全一致 (数量和数值)
+    if (JSON.stringify(numbersInExpr) !== JSON.stringify(targetCards)) return false
 
-    // 3. 数字匹配检查
-    const expNumbers = cleanExp
-      .match(/\d+/g)
-      ?.map(Number)
-      .sort((a, b) => a - b)
-    const targetNumbers = [...targetCards].sort((a, b) => a - b)
+    // 4. 计算结果 (将 * 换成 *，/ 换成 / 以防万一，但正则已经处理过)
+    // 使用 Function 替代 eval 更安全一点点
+    const result = new Function(`return ${expression}`)()
 
-    if (!expNumbers || expNumbers.length !== 4) return false
-    for (let i = 0; i < 4; i++) {
-      if (expNumbers[i] !== targetNumbers[i]) return false
-    }
-
-    return true
-  } catch {
+    // 5. 浮点数精度处理：判断是否接近 24
+    return Math.abs(result - 24) < 1e-6
+  } catch (e) {
     return false
   }
+}
+
+const simplify = (expr) => {
+  if (typeof expr !== 'string') return expr
+  // 如果最外层被括号包裹，且移除后依然是合法表达式，则移除
+  if (expr.startsWith('(') && expr.endsWith(')')) {
+    let count = 0
+    for (let i = 0; i < expr.length - 1; i++) {
+      if (expr[i] === '(') count++
+      if (expr[i] === ')') count--
+      if (count === 0) return expr // 说明中间已经闭合了，不能删
+    }
+    return simplify(expr.slice(1, -1))
+  }
+  return expr
 }

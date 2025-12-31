@@ -276,6 +276,9 @@
                 <div class="sub">你获得了第 {{ myRank }} 名</div>
                 <n-button type="info" ghost class="strong-btn" style="margin-top:20px"
                   @click="showResultOverlay = false">查看赛场详情</n-button>
+                <div style="margin-top: 30px;">
+                  <n-button type="error" size="large" @click="exitGame">退出游戏</n-button>
+                </div>
               </div>
             </div>
           </transition>
@@ -413,6 +416,12 @@ const setupSocketListeners = (s) => {
   s.on('race_over', () => {
     isMatchSettled.value = true; showResultOverlay.value = true;
     if (isRankFirst.value) confetti({ particleCount: 500, spread: 150, origin: { y: 0.6 } });
+    else {
+      // 非第一名用户默认设置为已准备好
+      if (!myPlayer.value?.isReady) {
+        socket.value.emit('toggle_ready', myUserId.value);
+      }
+    }
   });
   s.on('init_sync', (data) => {
     maxRounds.value = data.totalGoal || 10;
@@ -488,7 +497,32 @@ const handleGiveUp = () => {
 const handleStartAction = () => { offlineCurrentRound.value++; let cards, sol; do { cards = generateCards(); sol = solve24(cards); } while (!sol || sol === '本局无解'); currentCards.value = cards; initRoundState(); };
 const initRoundState = () => { isPlaying.value = true; isSubmitting.value = false; inputExpression.value = ''; resultMessage.value = ''; hintText.value = ''; startTimer(); };
 const startTimer = () => { clearInterval(timerInterval); const startTime = Date.now(); timerInterval = setInterval(() => { timerValue.value = ((Date.now() - startTime) / 1000).toFixed(1); }, 100); };
-const resetGame = () => { resetLocalState(); if (isOfflineMode.value) handleStartAction(); else if (socket.value) { socket.value.emit('toggle_ready', myUserId.value); } };
+const resetGame = () => {
+  if (isOfflineMode.value) {
+    resetLocalState();
+    handleStartAction();
+  } else if (socket.value) {
+    if (isRankFirst.value) {
+      // 第一名用户：检查玩家数量
+      if (onlinePlayerCount.value > 1) {
+        // 多于1个用户，立即开始游戏
+        resetLocalState();
+        socket.value.emit('toggle_ready', myUserId.value);
+      } else {
+        // 只有1个用户（包括自己），等待其他用户进来并点准备好
+        // 自动设置为准备状态，等待其他玩家
+        socket.value.emit('toggle_ready', myUserId.value);
+      }
+    } else {
+      // 非第一名用户应该点击"退出游戏"，不应该调用 resetGame
+      // 但为保持兼容性，这里不做处理
+    }
+  }
+};
+const exitGame = () => {
+  window.close();
+  window.location.href = 'about:blank';
+};
 const handleHint = () => { hintText.value = solve24(currentCards.value); };
 const refreshName = () => {
   const adjs = ['闪电', '天才', '冷静', '无敌', '王牌'];
@@ -543,6 +577,12 @@ onUnmounted(() => { socket.value?.disconnect(); clearInterval(timerInterval); if
   color: white;
   text-align: center;
   backdrop-filter: blur(8px);
+  /* 阻止事件穿透到下面的元素 */
+  pointer-events: auto;
+}
+
+.result-overlay * {
+  pointer-events: auto;
 }
 
 .victory-box .icon {

@@ -175,7 +175,7 @@
                     <div class="btn-group">
                       <!-- 仅在未开始且未结束时显示准备/练习按钮 -->
                       <template v-if="!isFinished && !isMatchSettled">
-                        <n-button v-if="!isOfflineMode && !isPlaying" :type="myPlayer?.isReady ? 'success' : 'primary'"
+                        <n-button v-if="!isOfflineMode && !isPlaying && (!gameHasStarted || allPlayersFinished)" :type="myPlayer?.isReady ? 'success' : 'primary'"
                           size="large" @click="toggleReady" class="adaptive-btn">
                           {{ myPlayer?.isReady ? '取消准备' : '准备比赛' }}
                         </n-button>
@@ -319,11 +319,11 @@ const totalRoundsSetting = ref(10);
 const players = ref({});
 const countdownValue = ref(null);
 
-const currentRound = ref(0);
+const offlineCurrentRound = ref(0); // 单机模式当前进度
 const maxRounds = ref(10);
 const currentCards = ref([]);
 const isPlaying = ref(false);
-const isFinished = ref(false);
+const isOfflineFinished = ref(false); // 单机模式完成状态
 const isMatchSettled = ref(false);
 const showResultOverlay = ref(false);
 const inputExpression = ref('');
@@ -342,6 +342,28 @@ let adminInterval = null;
 
 const myPlayer = computed(() => players.value[myUserId.value]);
 const onlinePlayerCount = computed(() => Object.values(players.value).filter(p => p.socketStatus === 'online').length);
+const isFinished = computed(() => isOfflineMode.value ? isOfflineFinished.value : (myPlayer.value?.isFinished || false));
+
+// 进度计算：有题目时显示 completedRounds+1，否则显示 completedRounds
+const currentRound = computed(() => {
+  const base = isOfflineMode.value ? offlineCurrentRound.value : (myPlayer.value?.completedRounds || 0);
+  // 有题目且不在比赛结束时显示 +1
+  if (currentCards.value.length > 0 && !isMatchSettled.value) {
+    return base + 1;
+  }
+  return base;
+});
+
+// 所有在线玩家是否都已完成比赛
+const allPlayersFinished = computed(() => {
+  const onlinePlayers = Object.values(players.value).filter(p => p.socketStatus === 'online');
+  return onlinePlayers.length > 0 && onlinePlayers.every(p => p.isFinished);
+});
+
+// 游戏是否已经开始了（有任何玩家有进度）
+const gameHasStarted = computed(() => {
+  return Object.values(players.value).some(p => p.completedRounds > 0);
+});
 
 // 排位逻辑：优先比胜场，全部答对才比耗时
 const sortedPlayers = computed(() => {
@@ -372,19 +394,21 @@ const setupSocketListeners = (s) => {
     if (val === null) countdownValue.value = null;
   });
   s.on('race_start', (data) => {
-    isFinished.value = false; isMatchSettled.value = false; showResultOverlay.value = false;
+    isOfflineFinished.value = false; isMatchSettled.value = false; showResultOverlay.value = false;
     puzzleHistory.value = []; currentCards.value = data.cards;
-    currentRound.value = data.round; maxRounds.value = data.totalGoal || 10; initRoundState();
+    maxRounds.value = data.totalGoal || 10; initRoundState();
   });
-  s.on('next_question', (data) => { currentCards.value = data.cards; currentRound.value = data.round; initRoundState(); });
+  s.on('next_question', (data) => { currentCards.value = data.cards; initRoundState(); });
   s.on('answer_result', ({ isCorrect, msg, solution, questionTime }) => {
     isSubmitting.value = false; resultMessage.value = msg; resultType.value = isCorrect ? 'success' : 'error';
     const sol = solution ? solution.replace(/\*/g, '×').replace(/\//g, '÷') : inputExpression.value;
     puzzleHistory.value.unshift({ round: currentRound.value, cards: [...currentCards.value], isCorrect, expression: inputExpression.value || '弃权', solution: sol, time: questionTime });
-    if (isCorrect) { confetti({ particleCount: 100 }); isPlaying.value = false; }
+    isPlaying.value = false; // 无论对错，都停止当前回合
+    currentCards.value = []; // 清空题目，进度会显示为 completedRounds
+    if (isCorrect) { confetti({ particleCount: 100 }); }
     else { triggerShake(); if (solution) hintText.value = sol; }
   });
-  s.on('game_finished', () => { isPlaying.value = false; isFinished.value = true; currentCards.value = []; clearInterval(timerInterval); });
+  s.on('game_finished', () => { isPlaying.value = false; currentCards.value = []; clearInterval(timerInterval); });
   // 【核心监听】全局终点线
   s.on('race_over', () => {
     isMatchSettled.value = true; showResultOverlay.value = true;
@@ -393,8 +417,8 @@ const setupSocketListeners = (s) => {
   s.on('init_sync', (data) => {
     maxRounds.value = data.totalGoal || 10;
     if (data.isStarted) {
-      if (data.isFinished) { isFinished.value = true; currentRound.value = maxRounds.value; }
-      else if (data.currentCards) { currentRound.value = data.currentRound + 1; currentCards.value = data.currentCards; initRoundState(); }
+      if (data.isFinished) { /* 联机模式下，isFinished 由 myPlayer 决定 */ }
+      else if (data.currentCards) { currentCards.value = data.currentCards; initRoundState(); }
     }
   });
   s.on('admin_status_update', (data) => adminData.value = data);
@@ -429,7 +453,7 @@ const joinGame = (silent = false) => {
 
 const cancelJoin = () => { if (socket.value) socket.value.disconnect(); showLoginModal.value = false; isOfflineMode.value = true; resetLocalState(); };
 const toggleReady = () => { if (socket.value) socket.value.emit('toggle_ready', myUserId.value); };
-const resetLocalState = () => { currentRound.value = 0; currentCards.value = []; isPlaying.value = false; isFinished.value = false; isMatchSettled.value = false; showResultOverlay.value = false; puzzleHistory.value = []; };
+const resetLocalState = () => { currentCards.value = []; isPlaying.value = false; offlineCurrentRound.value = 0; isOfflineFinished.value = false; isMatchSettled.value = false; showResultOverlay.value = false; puzzleHistory.value = []; };
 
 const handleSubmit = () => {
   if (!inputExpression.value || isSubmitting.value) return;
@@ -446,7 +470,7 @@ const handleSubmit = () => {
         resultMessage.value = "正确！"; resultType.value = "success"; confetti({ particleCount: 100 });
         puzzleHistory.value.unshift({ round: currentRound.value, cards: [...currentCards.value], isCorrect: true, expression: inputExpression.value, solution: inputExpression.value, time: timerValue.value });
         isPlaying.value = false; clearInterval(timerInterval);
-        if (currentRound.value < 10) setTimeout(handleStartAction, 1500); else { isFinished.value = true; isMatchSettled.value = true; showResultOverlay.value = true; }
+        if (currentRound.value < 10) setTimeout(handleStartAction, 1500); else { isOfflineFinished.value = true; isMatchSettled.value = true; showResultOverlay.value = true; }
       } else { isSubmitting.value = false; triggerShake(); resultMessage.value = `计算结果: ${res.toFixed(1)}`; resultType.value = "error"; handleHint(); }
     } catch (e) { isSubmitting.value = false; message.error("语法错误"); }
   } else socket.value.emit('submit_answer', { userId: myUserId.value, expression: processed });
@@ -457,14 +481,14 @@ const handleGiveUp = () => {
   if (isOfflineMode.value) {
     puzzleHistory.value.unshift({ round: currentRound.value, cards: [...currentCards.value], isCorrect: false, expression: '弃权', solution: sol, time: timerValue.value });
     handleHint(); isPlaying.value = false; clearInterval(timerInterval);
-    if (currentRound.value < 10) setTimeout(handleStartAction, 1500); else { isFinished.value = true; isMatchSettled.value = true; showResultOverlay.value = true; }
+    if (currentRound.value < 10) setTimeout(handleStartAction, 1500); else { isOfflineFinished.value = true; isMatchSettled.value = true; showResultOverlay.value = true; }
   } else socket.value.emit('give_up', myUserId.value);
 };
 
-const handleStartAction = () => { currentRound.value++; let cards, sol; do { cards = generateCards(); sol = solve24(cards); } while (!sol || sol === '本局无解'); currentCards.value = cards; initRoundState(); };
+const handleStartAction = () => { offlineCurrentRound.value++; let cards, sol; do { cards = generateCards(); sol = solve24(cards); } while (!sol || sol === '本局无解'); currentCards.value = cards; initRoundState(); };
 const initRoundState = () => { isPlaying.value = true; isSubmitting.value = false; inputExpression.value = ''; resultMessage.value = ''; hintText.value = ''; startTimer(); };
 const startTimer = () => { clearInterval(timerInterval); const startTime = Date.now(); timerInterval = setInterval(() => { timerValue.value = ((Date.now() - startTime) / 1000).toFixed(1); }, 100); };
-const resetGame = () => { resetLocalState(); if (isOfflineMode.value) handleStartAction(); else if (socket.value) socket.value.emit('toggle_ready', myUserId.value); };
+const resetGame = () => { resetLocalState(); if (isOfflineMode.value) handleStartAction(); else if (socket.value) { socket.value.emit('toggle_ready', myUserId.value); } };
 const handleHint = () => { hintText.value = solve24(currentCards.value); };
 const refreshName = () => {
   const adjs = ['闪电', '天才', '冷静', '无敌', '王牌'];

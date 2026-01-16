@@ -71,7 +71,7 @@ export function solve24(nums) {
 
   const history = nums.map((n) => n.toString())
   helper(nums, history)
-  return solution || '本局无解'
+  return solution ? simplify(solution) : '本局无解'
 }
 
 // 清洗输入（处理中文符号）
@@ -123,15 +123,111 @@ export function validateAnswer(expression, targetCards) {
 
 const simplify = (expr) => {
   if (typeof expr !== 'string') return expr
-  // 如果最外层被括号包裹，且移除后依然是合法表达式，则移除
-  if (expr.startsWith('(') && expr.endsWith(')')) {
-    let count = 0
-    for (let i = 0; i < expr.length - 1; i++) {
-      if (expr[i] === '(') count++
-      if (expr[i] === ')') count--
-      if (count === 0) return expr // 说明中间已经闭合了，不能删
+
+  // 递归简化：从内到外移除不必要的括号
+  const simplifyRecursive = (str) => {
+    let changed = true
+    let result = str
+
+    while (changed) {
+      changed = false
+      // 查找所有括号对，从内层开始
+      for (let i = 0; i < result.length; i++) {
+        if (result[i] === '(') {
+          // 找到对应的右括号
+          let count = 1
+          let j = i + 1
+          for (; j < result.length && count > 0; j++) {
+            if (result[j] === '(') count++
+            else if (result[j] === ')') count--
+          }
+
+          if (count === 0) {
+            // 找到了一对括号，提取内部内容
+            const inner = result.slice(i + 1, j - 1)
+
+            // 检查是否可以移除这层括号
+            if (canRemoveParentheses(result, i, j - 1)) {
+              // 移除括号
+              result = result.slice(0, i) + inner + result.slice(j - 1)
+              changed = true
+              break // 重新开始扫描
+            }
+          }
+        }
+      }
     }
-    return simplify(expr.slice(1, -1))
+
+    return result
   }
-  return expr
+
+  // 判断是否可以移除括号
+  const canRemoveParentheses = (str, start, end) => {
+    const inner = str.slice(start + 1, end)
+
+    // 检查括号内是否包含运算符
+    const hasOperator = /[+\-*/]/.test(inner)
+    if (!hasOperator) return true // 单个数字，可以移除
+
+    // 获取括号外的左侧字符
+    const leftChar = start > 0 ? str[start - 1] : ''
+    // 获取括号外的右侧字符
+    const rightChar = end < str.length - 1 ? str[end + 1] : ''
+
+    // 获取括号内优先级最低的运算符
+    const minPriority = getMinPriority(inner)
+
+    // 左侧是运算符或字符串开头：需要检查
+    if (leftChar === '') {
+      // 括号在最前面，如果内部优先级 >= 2（乘除），可以移除
+      return minPriority >= 2
+    }
+
+    // 右侧是运算符或字符串结尾：需要检查
+    if (rightChar === '') {
+      // 括号在最后面，可以移除
+      return true
+    }
+
+    // 获取外部运算符的优先级
+    const leftPriority = getOperatorPriority(leftChar)
+    const rightPriority = getOperatorPriority(rightChar)
+
+    // 如果左侧是运算符且优先级高于内部，需要保留括号
+    if (leftPriority !== 0 && leftPriority > minPriority) return false
+
+    // 如果右侧是运算符且优先级高于内部，需要保留括号
+    if (rightPriority !== 0 && rightPriority > minPriority) return false
+
+    // 减法右边的括号需要保留（如：8-(3+1) 不能变成 8-3+1）
+    if (leftChar === '-' && /[+-]/.test(inner)) return false
+
+    // 除法右边的括号需要保留（如：8/(3+1) 不能变成 8/3+1）
+    if (leftChar === '/' && /[+\-*/]/.test(inner)) return false
+
+    return true
+  }
+
+  // 获取运算符优先级
+  const getOperatorPriority = (op) => {
+    if (op === '+') return 1
+    if (op === '-') return 1
+    if (op === '*') return 2
+    if (op === '/') return 2
+    return 0
+  }
+
+  // 获取表达式中优先级最低的运算符
+  const getMinPriority = (str) => {
+    let min = 3 // 初始值高于所有运算符
+    for (let char of str) {
+      const priority = getOperatorPriority(char)
+      if (priority > 0 && priority < min) {
+        min = priority
+      }
+    }
+    return min
+  }
+
+  return simplifyRecursive(expr)
 }
